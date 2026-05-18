@@ -1,34 +1,56 @@
-name: Node.js CI
+name: C++ CI
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, cpp ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, cpp ]
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
 
     strategy:
       matrix:
-        node-version: [18.x, 20.x, 22.x]
+        os: [ubuntu-latest, windows-latest]
 
     steps:
     - uses: actions/checkout@v4
-    
-    - name: Use Node.js ${{ matrix.node-version }}
-      uses: actions/setup-node@v4
-      with:
-        node-version: ${{ matrix.node-version }}
-        cache: 'npm'
-    
-    - name: Install dependencies
-      run: npm ci
-    
-    - name: Check syntax
-      run: node --check index.js
-    
-    - name: Run tests
-      run: npm test
-      continue-on-error: true
+
+    - name: Configure CMake
+      run: cmake -S . -B build -DBUILD_TESTING=ON
+
+    - name: Build
+      run: cmake --build build --config Debug
+
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: fizzbuzz
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d fizzbuzz"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Configure CMake
+      run: cmake -S . -B build -DBUILD_TESTING=ON
+
+    - name: Build
+      run: cmake --build build --config Debug
+
+    - name: Test
+      env:
+        DATABASE_URL: postgres://postgres@localhost:5432/fizzbuzz
+        TEST_DATABASE_URL: postgres://postgres@localhost:5432/fizzbuzz
+      run: ctest --test-dir build -C Debug --output-on-failure
